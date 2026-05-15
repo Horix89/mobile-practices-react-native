@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "pokemon-app",
-    "slug": "pokemon-app",
+    "name": "my-first-app-javascript",
+    "slug": "my-first-app-javascript",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
