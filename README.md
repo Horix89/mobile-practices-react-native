@@ -12,12 +12,19 @@
 ├── navigation/
 │   └── AppNavigator.jsx          (modificado — navegación condicional)
 ├── screens/
-│   ├── HomeScreen.jsx            (modificado — 4 botones + bienvenida)
+│   ├── HomeScreen.jsx            (modificado — 5 botones + bienvenida)
 │   ├── LoginScreen.js            ★ nuevo
 │   ├── BiometricScreen.js        ★ nuevo
 │   ├── StorageDemoScreen.js      ★ nuevo
+│   ├── WatermelonScreen.jsx      ★ nuevo
 │   ├── PokemonListScreen.jsx     (sin cambios)
 │   └── PokemonDetailScreen.jsx   (sin cambios)
+├── database/                     ★ nuevo
+│   ├── schema.js                 (tablas: posts, comments)
+│   ├── index.js                  (instancia singleton de la DB)
+│   └── models/
+│       ├── Post.js
+│       └── Comment.js
 ├── components/
 │   └── PokemonCard.jsx           (sin cambios)
 ├── hooks/
@@ -103,7 +110,11 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
-    await SecureStore.deleteItemAsync('token');
+    try {
+      await SecureStore.deleteItemAsync('token');
+    } catch {
+      // ignore
+    }
     setUser(null);
   };
 
@@ -277,35 +288,54 @@ Cómo funciona por debajo:
 
 ### Integrando Storage + Context
 
-La integración completa en `AuthContext.js` luce así:
+La integración en este proyecto divide la responsabilidad en dos capas:
+
+- **`AuthContext.js`** — restaura la sesión al montar y expone `login` / `logout`.
+- **`LoginScreen.js`** — guarda el token antes de llamar a `login()`.
+
+**`AuthContext.js`** — al montar, lee si ya hay token en disco:
 
 ```js
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Al montar: leer token guardado en disco
   useEffect(() => {
-    const restore = async () => {
-      const token = await SecureStore.getItemAsync('token');
-      if (token) setUser({ username: 'usuario' }); // en producción: decodificá el JWT
-      setLoading(false);
+    const restoreSession = async () => {
+      try {
+        const token = await SecureStore.getItemAsync('token');
+        if (token) setUser({ username: 'usuario' }); // en producción: decodificá el JWT
+      } catch {
+        // sin sesión previa
+      } finally {
+        setLoading(false);
+      }
     };
-    restore();
+    restoreSession();
   }, []);
 
-  const login = async (username) => {
-    await SecureStore.setItemAsync('token', 'fake-token-123');
-    setUser({ username });
+  const login = (username) => {
+    setUser({ username }); // el token ya fue guardado por LoginScreen
   };
 
   const logout = async () => {
-    await SecureStore.deleteItemAsync('token');
+    try {
+      await SecureStore.deleteItemAsync('token');
+    } catch { /* ignore */ }
     setUser(null);
   };
 
   // ...
 }
+```
+
+**`LoginScreen.js`** — primero persiste el token, luego actualiza el contexto:
+
+```js
+const handleLogin = async () => {
+  await SecureStore.setItemAsync('token', 'fake-token-123');
+  login(username || 'usuario');
+};
 ```
 
 El estado `loading` es clave: el Navigator muestra un spinner mientras se verifica si hay token en disco, evitando que la pantalla de Login parpadee un instante aunque haya sesión activa.
@@ -434,15 +464,11 @@ useEffect(() => {
 ```js
 const handleAuthenticate = async () => {
   const result = await LocalAuthentication.authenticateAsync({
-    promptMessage:          'Confirmá tu identidad',
-    fallbackLabel:          'Usar contraseña',
-    cancelLabel:            'Cancelar',
-    disableDeviceFallback:  false,
+    promptMessage: 'Confirmá tu identidad',
   });
 
   if (result.success) {
     // Autenticación exitosa
-    console.log('Autenticado');
   } else {
     // result.error describe el motivo del fallo
     console.log(result.error);
@@ -469,6 +495,131 @@ En pantalla, el resultado se muestra condicionalmente:
   </Text>
 )}
 ```
+
+---
+
+## 04 — WatermelonDB
+
+WatermelonDB es una base de datos local para React Native construida sobre SQLite. Está diseñada para apps **offline-first** que manejan grandes volúmenes de datos estructurados con relaciones entre entidades.
+
+### ¿Cuándo usar qué storage?
+
+| | AsyncStorage | SecureStore | WatermelonDB |
+|---|---|---|---|
+| **Tipo** | Clave-valor | Clave-valor cifrado | Base de datos relacional |
+| **Seguridad** | Texto plano | Keychain / Keystore | Sin cifrar por defecto |
+| **Ideal para** | Preferencias, flags | Tokens, credenciales | Datos estructurados con queries |
+| **Relaciones** | No | No | Sí |
+| **Queries complejas** | No | No | Sí (Q.where, filtros, conteos) |
+| **Tamaño** | Sin límite práctico | 2 KB por clave | Sin límite práctico |
+
+### Estructura de archivos
+
+```
+database/
+├── schema.js          ← define las tablas y columnas
+├── index.js           ← instancia singleton de la DB
+└── models/
+    ├── Post.js        ← modelo de la tabla posts
+    └── Comment.js     ← modelo de la tabla comments
+screens/
+└── WatermelonScreen.jsx
+```
+
+### Schema — estructura de las tablas
+
+```js
+import { tableSchema, appSchema } from '@nozbe/watermelondb';
+
+export const schema = appSchema({
+  version: 1,
+  tables: [
+    tableSchema({
+      name: 'posts',
+      columns: [
+        { name: 'title',   type: 'string' },
+        { name: 'body',    type: 'string' },
+        { name: 'user_id', type: 'string' },
+      ],
+    }),
+    tableSchema({
+      name: 'comments',
+      columns: [
+        { name: 'body',    type: 'string' },
+        { name: 'post_id', type: 'string', isIndexed: true },
+      ],
+    }),
+  ],
+});
+```
+
+Tipos de columna disponibles: `string`, `number`, `boolean`. `isIndexed: true` acelera las queries por ese campo — útil en foreign keys.
+
+**Versionado:** cada vez que cambiás el schema, hay que incrementar `version`. En desarrollo resetea la DB. En producción se necesitan migraciones.
+
+### Modelo — clase JS sin declarar campos
+
+```js
+import { Model } from '@nozbe/watermelondb';
+
+export class Post extends Model {
+  static table = 'posts';
+  // Los campos se leen desde el schema
+  // No necesitás declararlos en la clase
+  // Accedés con: post.title, post.body, post.user_id
+}
+```
+
+WatermelonDB mapea automáticamente las columnas del schema como propiedades del modelo. No hace falta escribir getters ni setters ni decoradores.
+
+### Instancia de la base de datos
+
+```js
+import { Database } from '@nozbe/watermelondb';
+import { ExpoSQLiteAdapter } from '@nozbe/watermelondb/adapters/expo-sqlite';
+
+const adapter = new ExpoSQLiteAdapter({ schema });
+
+export const database = new Database({
+  adapter,
+  modelClasses: [Post, Comment],
+});
+```
+
+### Leer y escribir — patrones CRUD
+
+```js
+// Leer todos los posts
+const posts = await database.get('posts').query().fetch();
+
+// Filtrar por campo (Q.where)
+const mine = await database.get('posts')
+  .query(Q.where('user_id', userId))
+  .fetch();
+
+// Crear (siempre dentro de database.write)
+await database.write(async () => {
+  await database.get('posts').create(post => {
+    post.title   = 'Hola mundo';
+    post.body    = 'Contenido del post';
+    post.user_id = '123';
+  });
+});
+
+// Actualizar
+await database.write(async () => {
+  await post.update(() => {
+    post.title = 'Título actualizado';
+  });
+});
+
+// Eliminar permanentemente
+await database.write(async () => {
+  await post.destroyPermanently();
+});
+```
+
+Toda operación de escritura (create, update, delete) debe ocurrir dentro de `database.write()`. Las lecturas con `.fetch()` son `async/await` simples.
 
 ---
 
@@ -539,7 +690,9 @@ if (token) {
 
 ---
 
-## Flujo del interceptor Axios con logout automático
+## Flujo del interceptor Axios con logout automático (en producción)
+
+> Este patrón no está implementado en el proyecto — se muestra como referencia para cuando se conecte un backend real.
 
 Cuando el token expira, el servidor responde con `401 Unauthorized`. El interceptor de Axios captura ese error y llama a `logout()` sin que ningún componente tenga que manejarlo:
 
@@ -553,21 +706,9 @@ api.interceptors.request.use(async (config) => {
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
-
-// RESPONSE: detecta 401 y limpia la sesión
-api.interceptors.response.use(
-  (response) => response,
-  async (error) => {
-    if (error.response?.status === 401) {
-      await SecureStore.deleteItemAsync('token');
-      logoutFn(); // ← inyectada como parámetro (ver abajo)
-    }
-    return Promise.reject(error);
-  }
-);
 ```
 
-El problema es que `useContext` solo funciona dentro del árbol de React, y el interceptor vive fuera. La solución es inyectar `logout` como parámetro:
+El problema: `useContext` solo funciona dentro del árbol de React, y el interceptor vive fuera. La solución es inyectar `logout` como parámetro:
 
 ```js
 // services/api.js — recibe logoutFn desde fuera
@@ -603,11 +744,9 @@ api.get('/perfil')
 
 ---
 
-## Decisiones de diseño en este proyecto
-
 ### Por qué `useContext` directo en lugar de un custom hook `useAuth()`
 
-En producción, el patrón recomendado es encapsular el acceso al contexto en un hook:
+El patrón recomendado es encapsular el acceso al contexto en un hook:
 
 ```js
 // hooks/useAuth.js
@@ -628,11 +767,6 @@ En este proyecto usamos `useContext(AuthContext)` directamente para que el mecan
 ### Por qué la biometría no está en un hook
 
 Por la misma razón: `hasHardwareAsync`, `isEnrolledAsync` y `authenticateAsync` se llaman directamente en `BiometricScreen.js`. Así el ciclo completo (verificación → prompt → resultado) es legible en un solo archivo sin saltar a una abstracción externa.
-
-### Por qué el login es fake
-
-El propósito del proyecto es didáctico: demostrar el flujo completo de autenticación (contexto, navegación condicional, persistencia de token) sin la complejidad de un backend real. Para un login real, reemplazá el cuerpo de `handleLogin` por una llamada Axios que devuelva el token del servidor y guardalo en SecureStore.
-
 ---
 
 ## Dependencias instaladas
@@ -642,3 +776,6 @@ El propósito del proyecto es didáctico: demostrar el flujo completo de autenti
 | `expo-secure-store` | Almacenamiento encriptado por el SO (Keychain / Keystore) |
 | `expo-local-authentication` | API de biometría (huella / Face ID / iris) |
 | `@react-native-async-storage/async-storage` | Almacenamiento en texto plano para preferencias |
+| `@nozbe/watermelondb` | Base de datos SQLite reactiva para React Native |
+| `@nozbe/with-observables` | HOC para conectar observables de WatermelonDB a componentes |
+| `expo-sqlite` | Adaptador SQLite compatible con Expo Go y development builds |

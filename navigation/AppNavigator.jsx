@@ -8,6 +8,7 @@ import PokemonListScreen from '../screens/PokemonListScreen';
 import PokemonDetailScreen from '../screens/PokemonDetailScreen';
 import BiometricScreen from '../screens/BiometricScreen';
 import StorageDemoScreen from '../screens/StorageDemoScreen';
+import WatermelonScreen from '../screens/WatermelonScreen';
 import { colors } from '../config/theme';
 
 const Stack = createNativeStackNavigator();
@@ -63,6 +64,11 @@ export default function AppNavigator() {
             name="StorageDemo"
             component={StorageDemoScreen}
             options={{ title: 'Storage Demo' }}
+          />
+          <Stack.Screen
+            name="Watermelon"
+            component={WatermelonScreen}
+            options={{ title: 'WatermelonDB' }}
           />
         </>
       )}

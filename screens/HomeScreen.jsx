@@ -35,6 +35,14 @@ export default function HomeScreen({ navigation }) {
       </TouchableOpacity>
 
       <TouchableOpacity
+        style={[styles.button, styles.buttonSecondary]}
+        onPress={() => navigation.navigate('Watermelon')}
+        activeOpacity={0.8}
+      >
+        <Text style={styles.buttonText}>WatermelonDB Demo</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity
         style={[styles.button, styles.buttonDanger]}
         onPress={logout}
         activeOpacity={0.8}
