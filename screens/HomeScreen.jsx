@@ -1,20 +1,45 @@
+import { useContext } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { AuthContext } from '../context/AuthContext';
 import { colors, fontSizes, spacing } from '../config/theme';
 
 export default function HomeScreen({ navigation }) {
+  const { user, logout } = useContext(AuthContext);
+
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>PokeExplorer</Text>
-      <Text style={styles.subtitle}>
-        Explorá el mundo Pokémon usando{'\n'}React Navigation + Axios
-      </Text>
+      <Text style={styles.welcome}>Bienvenido, {user?.username}</Text>
 
       <TouchableOpacity
         style={styles.button}
         onPress={() => navigation.navigate('PokemonList')}
         activeOpacity={0.8}
       >
-        <Text style={styles.buttonText}>Ver Pokémons</Text>
+        <Text style={styles.buttonText}>Ver Pokémon</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={[styles.button, styles.buttonSecondary]}
+        onPress={() => navigation.navigate('Biometric')}
+        activeOpacity={0.8}
+      >
+        <Text style={styles.buttonText}>Probar Biometría</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={[styles.button, styles.buttonSecondary]}
+        onPress={() => navigation.navigate('StorageDemo')}
+        activeOpacity={0.8}
+      >
+        <Text style={styles.buttonText}>Storage Demo</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={[styles.button, styles.buttonDanger]}
+        onPress={logout}
+        activeOpacity={0.8}
+      >
+        <Text style={styles.buttonText}>Cerrar sesión</Text>
       </TouchableOpacity>
     </View>
   );
@@ -27,25 +52,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.xl,
+    gap: spacing.md,
   },
-  title: {
-    fontSize: 36,
+  welcome: {
+    fontSize: fontSizes.xl,
     fontWeight: 'bold',
-    color: colors.primary,
-    marginBottom: spacing.sm,
-  },
-  subtitle: {
-    fontSize: fontSizes.md,
-    color: colors.textSecondary,
+    color: colors.text,
+    marginBottom: spacing.lg,
     textAlign: 'center',
-    marginBottom: spacing.xl,
-    lineHeight: 24,
   },
   button: {
+    width: '100%',
     backgroundColor: colors.primary,
     paddingVertical: spacing.md,
     paddingHorizontal: spacing.xl,
     borderRadius: 12,
+    alignItems: 'center',
+  },
+  buttonSecondary: {
+    backgroundColor: colors.secondary,
+  },
+  buttonDanger: {
+    backgroundColor: colors.textSecondary,
   },
   buttonText: {
     color: colors.white,

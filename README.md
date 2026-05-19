@@ -1,337 +1,134 @@
-# React Native con Axios y React Navigation
+# PokeExplorer — React Native con Expo
 
+Proyecto de práctica en React Native + Expo + JavaScript.  
+Consume la PokeAPI con Axios e incorpora autenticación fake, biometría y manejo de almacenamiento.
 
-## 1. Scaffold — Estructura de carpetas
+---
 
-La estructura del proyecto sigue la convención recomendada para proyectos React Native de escala real:
+## Estructura del proyecto
 
 ```
-my-first-app-javascript/
-├── components/       # UI pura sin lógica (botones, tarjetas)
-├── screens/          # Una pantalla por archivo de navegación
-├── navigation/       # Stack, Tab y Drawer navigators
-├── services/         # Clientes HTTP y comunicación con APIs
-├── hooks/            # Hooks reutilizables (usePokemon, useForm…)
-├── context/          # React Contexts (login, tema global…)
-├── utils/            # Helpers: formateo, validaciones
-└── config/           # Constantes, colores, temas
+├── App.js                        (modificado — envuelve la app en AuthProvider)
+├── context/
+│   └── AuthContext.js            ★ nuevo
+├── navigation/
+│   └── AppNavigator.jsx          (modificado — navegación condicional)
+├── screens/
+│   ├── HomeScreen.jsx            (modificado — 4 botones + bienvenida)
+│   ├── LoginScreen.js            ★ nuevo
+│   ├── BiometricScreen.js        ★ nuevo
+│   ├── StorageDemoScreen.js      ★ nuevo
+│   ├── PokemonListScreen.jsx     (sin cambios)
+│   └── PokemonDetailScreen.jsx   (sin cambios)
+├── components/
+│   └── PokemonCard.jsx           (sin cambios)
+├── hooks/
+│   └── usePokemon.js             (sin cambios)
+├── config/
+│   └── theme.js                  (sin cambios)
+└── index.js
 ```
 
 ---
 
-## 2. React Native vs React DOM
+## Qué se implementó
 
-React Native no corre en un navegador. Corre directamente sobre el sistema operativo (Android/iOS). Por eso los componentes JSX son diferentes:
+### AuthContext (`context/AuthContext.js`)
 
-| React DOM (Web)      | React Native          | Qué representan                  |
-|----------------------|-----------------------|----------------------------------|
-| `<div>`              | `<View>`              | Contenedor genérico (Flexbox)    |
-| `<p>`, `<span>`      | `<Text>`              | Texto — único componente de texto|
-| `<img>`              | `<Image>`             | Imagen local o remota            |
-| `<input>`            | `<TextInput>`         | Campo de texto editable          |
-| `<button>`           | `<TouchableOpacity>`  | Elemento presionable             |
-| `<ul>` + `<li>`      | `<FlatList>`          | Lista optimizada con scroll      |
+Contexto global de sesión creado con `createContext` y un `AuthProvider`.
 
-### Eventos
+- **Estado `user`**: `null` cuando no hay sesión activa, `{ username }` cuando el usuario está logueado.
+- **`login(username)`**: setea el user directamente sin llamar a ningún backend. Login 100% fake — propósito educativo.
+- **`logout()`**: elimina el token de SecureStore y limpia el estado `user` a `null`.
+- **Restauración de sesión**: al montar el Provider, se intenta leer `'token'` de SecureStore. Si existe, se setea `user` con `{ username: 'usuario' }` (valor hardcodeado, ya que no hay backend real).
+- **`loading`**: booleano que permanece `true` hasta completar el intento de restauración. El Navigator muestra un spinner mientras tanto, evitando parpadeos de pantalla.
 
-| Web              | React Native       | Diferencia                              |
-|------------------|--------------------|-----------------------------------------|
-| `onClick`        | `onPress`          | Touch, no mouse                         |
-| `onChange`       | `onChangeText`     | Devuelve el string directamente         |
-| `onMouseOver`    | ❌ No existe        | No hay mouse en móvil                   |
-| `onFocus`        | `onFocus`          | Igual, disponible en `TextInput`        |
+### LoginScreen (`screens/LoginScreen.js`)
 
-### Estilos
+Pantalla de login con dos campos (usuario y contraseña). Cualquier valor es válido — es fake.
 
-No existe CSS externo ni `className`. Los estilos son **objetos JavaScript** con propiedades en camelCase:
+Al presionar "Ingresar":
+1. Guarda el string `'fake-token-123'` en SecureStore con clave `'token'`.
+2. Llama a `login(username)` del AuthContext, lo que actualiza el estado global y desencadena la re-renderización del Navigator hacia el stack autenticado.
 
-```js
-// Web (CSS)
-.card { background-color: white; border-radius: 8px; }
+No realiza ninguna llamada a API.
 
-// React Native (StyleSheet.create)
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: 'white',   // background-color → backgroundColor
-    borderRadius: 8,             // sin unidades — todo es dp (density-independent pixels)
-  },
-});
-```
+### StorageDemoScreen (`screens/StorageDemoScreen.js`)
 
-> `StyleSheet.create` no es obligatorio, pero valida las propiedades en desarrollo y mejora la performance en producción al enviar las definiciones al thread nativo una sola vez.
+Muestra en pantalla la diferencia práctica entre AsyncStorage y SecureStore.
 
-El único sistema de layout es **Flexbox**, con `flexDirection: 'column'` como valor por defecto (al revés que en la web, donde el default es `row`).
+**Sección AsyncStorage — Datos no sensibles:**
+- Escribe, lee y elimina el valor `'pref_username'` en AsyncStorage.
+- Al montar, intenta leer el valor guardado y mostrarlo.
+- AsyncStorage guarda datos en texto plano en el sistema de archivos del dispositivo. No tiene encriptación. Ideal para preferencias de usuario, configuraciones, temas.
 
----
+**Sección SecureStore — Datos sensibles:**
+- Muestra el token actual (leído al montar).
+- Guarda `'nuevo-token-prueba-456'`, lee y elimina el token `'token'` usando SecureStore.
+- SecureStore usa el Keychain de iOS o el Keystore de Android: el SO encripta los datos. Ideal para tokens, contraseñas, claves de API.
 
-## 3. Comunicación REST — fetch vs Axios
+**Texto explicativo entre secciones:**
+> "AsyncStorage: sin encriptación, para preferencias. SecureStore: encriptado por el SO, para datos sensibles."
 
-### `fetch` (nativo, sin instalación)
+### BiometricScreen (`screens/BiometricScreen.js`)
 
-```js
-fetch('https://pokeapi.co/api/v2/pokemon/pikachu')
-  .then(response => {
-    if (!response.ok) throw new Error('Error HTTP');
-    return response.json();      // hay que deserializar manualmente
-  })
-  .then(data => console.log(data))
-  .catch(error => console.error(error));
-```
+Usa `expo-local-authentication` directamente (sin encapsular en hook).
 
-### Axios (`npm install axios@1.16.0`)
+- Al montar, verifica `hasHardwareAsync()` (si el dispositivo tiene sensor biométrico) e `isEnrolledAsync()` (si hay una huella/cara registrada). Muestra ambos estados en pantalla.
+- El botón "Autenticar con biometría" llama `authenticateAsync({ promptMessage: 'Confirmá tu identidad' })`.
+- Si `result.success` → texto en verde "✅ Autenticación exitosa".
+- Si no → texto en rojo con el valor de `result.error` (ej. `user_cancel`, `not_enrolled`).
 
-```js
-import axios from 'axios';
+### Navegación condicional (`navigation/AppNavigator.jsx`)
 
-axios.get('https://pokeapi.co/api/v2/pokemon/pikachu')
-  .then(response => console.log(response.data))  // .data ya es JSON
-  .catch(error => console.error(error));
-```
+El Navigator lee `user` y `loading` del AuthContext:
 
-**Diferencias clave:**
+- **Mientras `loading === true`**: muestra un `ActivityIndicator` (evita flash de pantalla incorrecta).
+- **`user === null`**: muestra el stack no autenticado (solo `LoginScreen`).
+- **`user !== null`**: muestra el stack autenticado (`Home`, `PokemonList`, `PokemonDetail`, `Biometric`, `StorageDemo`).
 
-| Característica              | fetch                          | Axios                          |
-|-----------------------------|--------------------------------|--------------------------------|
-| Deserialización JSON        | Manual (`.json()`)             | Automática en `response.data`  |
-| Errores HTTP (4xx, 5xx)     | No lanza error, hay que checar | Lanza error automáticamente    |
-| Interceptors                | ❌ No existen                   | ✅ Request y response          |
-| Cancelación de peticiones   | AbortController (verbose)      | `axios.CancelToken` o signal   |
-| Configuración base (URL)    | Repetir en cada llamada        | `axios.create({ baseURL })`    |
-
-### Instancia centralizada (`services/pokeApi.js`)
-
-En lugar de escribir la URL completa en cada componente, creamos una instancia reutilizable:
-
-```js
-const pokeApi = axios.create({
-  baseURL: 'https://pokeapi.co/api/v2',
-  timeout: 10000,
-});
-```
-
-Ahora podemos llamar `pokeApi.get('/pokemon/pikachu')` desde cualquier lugar.
-
-### Interceptors
-
-Los interceptors son funciones que se ejecutan **antes o después** de cada petición, de forma transparente para el código que las llama. Son ideales para:
-
-- Agregar headers de autenticación (`Authorization: Bearer token`)
-- Loguear cada request/response para debugging
-- Centralizar el manejo de errores (redirect a login en 401, etc.)
-
-```js
-// Se ejecuta ANTES de cada petición
-pokeApi.interceptors.request.use((config) => {
-  console.log(`[Request] ${config.method?.toUpperCase()} ${config.url}`);
-  // Aquí podrías agregar: config.headers.Authorization = 'Bearer ' + token;
-  return config;
-});
-
-// Se ejecuta CUANDO llega la respuesta
-pokeApi.interceptors.response.use(
-  (response) => {
-    console.log(`[Response] ${response.status}`);
-    return response;
-  },
-  (error) => {
-    console.error(`[Error] ${error.response?.status} - ${error.message}`);
-    return Promise.reject(error);
-  }
-);
-```
-
-> Verificá los logs en la consola de Metro mientras usás la app: vas a ver cada request y response logueados automáticamente sin modificar ningún componente.
+Al hacer login/logout, React re-renderiza el Navigator automáticamente al cambiar el estado del contexto.
 
 ---
 
-## 4. React Navigation
-
-React Native **no incluye navegación por defecto**. En la web los navegadores manejan las rutas (`/home`, `/about`). En móvil necesitamos una librería: **React Navigation**.
-
-### Tipos de navegadores
-
-| Navigator            | Analogía            | Cuándo usarlo                            |
-|----------------------|---------------------|------------------------------------------|
-| `Stack`              | Pila de pantallas   | Flujo lineal: lista → detalle → detalle  |
-| `Tab` (bottom tabs) | Instagram / Twitter | Secciones principales del app            |
-| `Drawer`             | Menú hamburguesa    | Apps con muchas secciones (tipo Gmail)   |
-
-Esta app usa un **Stack Navigator** con tres pantallas: `Home → PokemonList → PokemonDetail`.
-
-### Instalación
+## Cómo correr el proyecto
 
 ```bash
-pnpm expo install @react-navigation/native @react-navigation/native-stack react-native-screens react-native-safe-area-context
+npx expo install expo-secure-store expo-local-authentication @react-native-async-storage/async-storage
+npx expo start
 ```
 
-### Componentes obligatorios
-
-Para que React Navigation funcione se necesitan exactamente tres piezas, siempre en este orden jerárquico:
-
-| Componente            | Dónde va         | Qué hace                                                  |
-|-----------------------|------------------|-----------------------------------------------------------|
-| `NavigationContainer` | `App.js` (raíz)  | Contexto global que gestiona el estado de navegación      |
-| `<X>.Navigator`       | archivo de rutas | Define el tipo de navegación (Stack, Tab, Drawer)         |
-| `<X>.Screen`          | dentro del Navigator | Registra cada pantalla con su nombre y componente     |
-
-> Si omitís `NavigationContainer`, React Navigation no tiene contexto y cualquier intento de navegar lanza un error: `Couldn't find a navigation object`. Siempre debe ser el componente raíz que envuelve toda la app.
-
-### 1. `NavigationContainer` — la raíz (`App.js`)
-
-```jsx
-import { NavigationContainer } from '@react-navigation/native';
-import AppNavigator from './navigation/AppNavigator';
-
-export default function App() {
-  return (
-    <NavigationContainer>
-      <AppNavigator />
-    </NavigationContainer>
-  );
-}
-```
-
-Es el equivalente al `BrowserRouter` de React Router Web. Solo debe haber uno en toda la app.
-
-### 2. Navigator + Screens (`navigation/AppNavigator.jsx`)
-
-```jsx
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
-
-const Stack = createNativeStackNavigator();
-
-export default function AppNavigator() {
-  return (
-    <Stack.Navigator
-      initialRouteName="Home"
-      screenOptions={{
-        headerStyle: { backgroundColor: colors.primary },
-        headerTintColor: colors.white,
-        headerTitleStyle: { fontWeight: 'bold' },
-      }}
-    >
-      <Stack.Screen name="Home" component={HomeScreen} options={{ title: 'PokeExplorer' }} />
-      <Stack.Screen name="PokemonList" component={PokemonListScreen} options={{ title: 'Pokédex' }} />
-      <Stack.Screen
-        name="PokemonDetail"
-        component={PokemonDetailScreen}
-        options={({ route }) => ({ title: capitalize(route.params.name) })}
-      />
-    </Stack.Navigator>
-  );
-}
-```
-
-- **`initialRouteName`** — define qué pantalla se muestra al abrir la app. Si se omite, usa la primera `Screen` declarada.
-- **`screenOptions`** — opciones compartidas por todas las pantallas del navigator (header style, animaciones, etc.).
-- **`options` por pantalla** — sobreescribe `screenOptions` solo para esa pantalla. Puede ser un objeto o una función que recibe `{ route, navigation }` para títulos dinámicos.
+Escaneá el QR con la app **Expo Go** en tu dispositivo, o presioná `a` para Android / `i` para iOS en el emulador.
 
 ---
 
-## 5. El prop `navigation`
+## Decisiones técnicas
 
-React Navigation **inyecta automáticamente** el prop `navigation` a cualquier componente registrado como `Stack.Screen`. No hace falta importar nada.
+### Por qué el login es fake
 
-```jsx
-export default function HomeScreen({ navigation }) {
-  return (
-    <TouchableOpacity onPress={() => navigation.navigate('PokemonList')}>
-      <Text>Ver lista</Text>
-    </TouchableOpacity>
-  );
-}
-```
+El propósito del proyecto es didáctico: demostrar el flujo de autenticación (contexto, navegación condicional, persistencia de token) sin la complejidad de un backend real. Para convertirlo en un login real, basta con reemplazar el cuerpo de `handleLogin` en `LoginScreen` por una llamada Axios que devuelva el token del servidor y luego guardarlo en SecureStore.
 
-Métodos más usados:
+### Por qué se usa `useContext` directamente en los componentes
 
-| Método                                  | Qué hace                                   |
-|-----------------------------------------|--------------------------------------------|
-| `navigation.navigate('Pantalla')`       | Va a esa pantalla (sin duplicar en el stack)|
-| `navigation.navigate('P', { id: 5 })`  | Navega pasando parámetros                  |
-| `navigation.goBack()`                   | Vuelve a la pantalla anterior              |
-| `navigation.replace('Otra')`            | Reemplaza la pantalla actual (sin volver)  |
+Se eligió usar `useContext(AuthContext)` directamente en cada pantalla, en lugar de crear un custom hook tipo `useAuth()`, para que la implementación sea explícita y fácil de leer. El objetivo es que el alumno vea claramente de dónde vienen los datos, sin capas de abstracción que oculten el mecanismo.
 
----
+### Por qué la biometría no está encapsulada en un hook
 
-## 6. Paso de parámetros entre pantallas
+Por la misma razón: mantener visible el flujo completo dentro del componente. `hasHardwareAsync`, `isEnrolledAsync` y `authenticateAsync` se llaman directamente en `BiometricScreen`, de modo que se puede leer el ciclo completo (verificación → autenticación → resultado) en un solo archivo sin saltar a un hook externo.
 
-Para enviar datos de una pantalla a otra se usa el segundo argumento de `navigate`:
+### Por qué SecureStore en lugar de AsyncStorage para el token
 
-```jsx
-// PokemonListScreen.jsx — quien ENVÍA
-navigation.navigate('PokemonDetail', { name: 'pikachu' });
-```
-
-```jsx
-// PokemonDetailScreen.jsx — quien RECIBE
-export default function PokemonDetailScreen({ route, navigation }) {
-  const { name } = route.params;   // lee el parámetro
-  // ...
-}
-```
-
-`route.params` es un objeto plano — podés pasar cualquier dato serializable (strings, números, objetos).
-
----
-
-## 7. Hooks de navegación
-
-Cuando un componente **no es una pantalla** (está anidado dentro de ella) no recibe el prop `navigation` automáticamente. Para eso existen los hooks:
-
-```jsx
-import { useNavigation, useRoute } from '@react-navigation/native';
-
-function MiBoton() {
-  const navigation = useNavigation();  // acceso desde cualquier componente
-  return <TouchableOpacity onPress={() => navigation.navigate('Home')} />;
-}
-
-function MiComponente() {
-  const route = useRoute();             // lee params desde cualquier componente
-  const { name } = route.params;
-}
-```
-
-| Hook / Prop            | ¿Para qué?                         | ¿Dónde se usa?          |
-|------------------------|------------------------------------|-------------------------|
-| `navigation` prop      | Navegar entre pantallas            | Pantallas (`Stack.Screen`)|
-| `route` prop           | Leer parámetros recibidos          | Pantallas               |
-| `useNavigation()`      | Navegar desde componentes hijos    | Cualquier componente    |
-| `useRoute()`           | Leer params desde componentes hijos| Cualquier componente    |
-
----
-
-## 8. Flujo completo de la app
-
-```
-App.js
-  └── NavigationContainer
-        └── AppNavigator (Stack)
-              ├── HomeScreen
-              │     └── [onPress] → navigate('PokemonList')
-              ├── PokemonListScreen
-              │     ├── usePokemon() → getPokemonList(40)
-              │     ├── TextInput (filtra en tiempo real)
-              │     └── FlatList de PokemonCard
-              │           └── [onPress] → navigate('PokemonDetail', { name })
-              └── PokemonDetailScreen
-                    ├── route.params.name
-                    ├── getPokemonDetail(name)
-                    └── [onPress] → navigation.goBack()
-```
-
-Cada petición HTTP pasa por los interceptors de Axios, que loguean el método, URL y status en la consola de Metro.
+AsyncStorage almacena datos en texto plano. Si el dispositivo es rooteado o el backup está habilitado, esos datos son accesibles. SecureStore encripta el valor usando las APIs de seguridad del SO (Keychain en iOS, Keystore en Android), lo que lo hace adecuado para tokens de sesión, contraseñas y cualquier dato que no debería ser legible fuera de la app.
 
 ---
 
 ## Dependencias principales
 
-| Paquete                          | Versión   | Para qué                              |
-|----------------------------------|-----------|---------------------------------------|
-| `axios`                          | 1.16.0    | Cliente HTTP con interceptors         |
-| `@react-navigation/native`       | 7.x       | Núcleo de React Navigation            |
-| `@react-navigation/native-stack` | 7.x       | Stack navigator nativo (más rápido)   |
-| `react-native-screens`           | 4.x       | Optimización de pantallas nativas     |
-| `react-native-safe-area-context` | 5.x       | Soporte para notch e insets del SO    |
-
-> **Nota de seguridad:** Axios sufrió un supply chain attack el 31/03/2026 (versiones 1.14.1 y 0.30.4 comprometidas). Este proyecto usa la versión `1.16.0` (post-incidente, publicada el 19/04/2026). Se recomienda fijar la versión en `package.json` para evitar resoluciones involuntarias.
+| Paquete                                    | Para qué                                     |
+|--------------------------------------------|----------------------------------------------|
+| `axios`                                    | Cliente HTTP con interceptors (PokeAPI)      |
+| `@react-navigation/native`                 | Núcleo de React Navigation                   |
+| `@react-navigation/native-stack`           | Stack navigator nativo                       |
+| `expo-secure-store`                        | Almacenamiento encriptado por el SO          |
+| `expo-local-authentication`                | API de biometría (huella / Face ID)          |
+| `@react-native-async-storage/async-storage`| Almacenamiento en texto plano para preferencias|
