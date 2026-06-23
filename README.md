@@ -779,3 +779,191 @@ Por la misma razón: `hasHardwareAsync`, `isEnrolledAsync` y `authenticateAsync`
 | `@nozbe/watermelondb` | Base de datos SQLite reactiva para React Native |
 | `@nozbe/with-observables` | HOC para conectar observables de WatermelonDB a componentes |
 | `expo-sqlite` | Adaptador SQLite compatible con Expo Go y development builds |
+
+---
+
+## 05 — QR Scanner + Notificaciones con Background Task
+
+### Archivos nuevos y modificados
+
+| Archivo | Qué hace |
+|---------|----------|
+| `screens/QRScannerScreen.jsx` | ★ nuevo — pantalla de escaneo de QR |
+| `tasks/backgroundNotificationsTask.js` | ★ nuevo — tarea background que consulta novedades |
+| `navigation/AppNavigator.jsx` | modificado — agrega la ruta `QRScanner` |
+| `screens/HomeScreen.jsx` | modificado — agrega el botón "Lector QR" |
+| `App.js` | modificado — pide permisos y registra la tarea al montar |
+| `context/AuthContext.js` | modificado — desregistra la tarea al hacer logout |
+| `app.json` | modificado — agrega plugins `expo-camera` y `expo-notifications` |
+
+---
+
+### 05a — Lectura de QR con expo-camera
+
+#### Flujo de permiso de cámara, paso a paso
+
+1. **Montaje de `QRScannerScreen`** — se llama a `useCameraPermissions()`. El hook devuelve el estado actual del permiso (`permission`) y una función para solicitarlo (`requestPermission`).
+
+2. **Primer render, sin permiso pedido** — `permission` es `null`. La pantalla muestra una `View` vacía mientras el sistema determina el estado.
+
+3. **Permiso no concedido** — `permission.granted === false`. Se muestra el mensaje y el botón "Solicitar permiso". Al presionarlo se llama `requestPermission()`, que lanza el dialog nativo del SO.
+
+4. **Usuario acepta** — el SO actualiza el estado, `permission.granted` pasa a `true`, el componente re-renderiza y muestra `<CameraView>`.
+
+5. **Usuario rechaza** — `permission.granted` sigue en `false`. La pantalla mantiene el botón; el usuario puede volver a presionarlo (en iOS se lo redirige a Ajustes tras el segundo rechazo).
+
+#### Cómo funciona el escaneo
+
+```
+CameraView detecta QR
+  ↓ llama onBarcodeScanned({ data: "..." })
+  ↓ si yaEscaneado.current === true → return (ignora disparo repetido)
+  ↓ yaEscaneado.current = true (bloquea futuros disparos)
+  ↓ JSON.parse(data)
+  ├─ OK → Alert con el objeto formateado
+  └─ Error → Alert con mensaje "QR inválido"
+  ↓ al cerrar Alert → yaEscaneado.current = false (permite otro escaneo)
+```
+
+El flag `yaEscaneado` es un `useRef` (no `useState`) porque no necesitamos un re-render cuando cambia — solo queremos evitar que `onBarcodeScanned` procese el mismo QR diez veces por segundo mientras la cámara sigue activa.
+
+#### JSON de prueba para generar un QR de test
+
+Podés usar cualquier generador online de QR y pegar este JSON como contenido:
+
+```json
+{"evento": "check-in", "alumno": "Juan Pérez", "legajo": "12345", "timestamp": "2025-01-01T10:00:00Z"}
+```
+
+---
+
+### 05b — Polling vs Long Polling y la limitación de background tasks
+
+#### Polling normal
+
+```
+Cliente         Servidor
+  |─── GET /novedades ──►|
+  |◄── [] (vacío) ───────|   (espera N segundos)
+  |─── GET /novedades ──►|
+  |◄── [] (vacío) ───────|   (espera N segundos)
+  |─── GET /novedades ──►|
+  |◄── [{...}] ──────────|   ← hay novedades
+```
+
+El cliente pregunta cada cierto intervalo. Simple de implementar. Si el intervalo es largo, la notificación llega tarde. Si es corto, consume batería y ancho de banda.
+
+#### Long Polling
+
+```
+Cliente         Servidor
+  |─── GET /novedades ──►|
+  |                       |  (el servidor espera hasta tener datos, hasta N segundos)
+  |                       |  ...
+  |◄── [{...}] ──────────|  ← llegan novedades → el servidor responde recién ahora
+  |─── GET /novedades ──►|  ← el cliente abre otra conexión inmediatamente
+```
+
+El servidor **retiene** la respuesta hasta tener datos o hasta que expira un timeout. El cliente recibe la respuesta apenas hay algo nuevo, sin hacer múltiples requests vacíos. Es más eficiente que polling normal para notificaciones en tiempo real sin usar WebSockets.
+
+Se elige long polling acá porque:
+- Es compatible con cualquier servidor HTTP convencional (no necesita WebSockets).
+- Es más fácil de implementar que SSE (Server-Sent Events) y más liviano que un WebSocket completo.
+- Es un buen punto medio didáctico entre polling simple y tecnologías push reales.
+
+#### La limitación con expo-background-task
+
+`expo-background-task` **no puede mantener una conexión HTTP abierta**. El SO le da a la tarea unos segundos para ejecutarse, y la mata. Esto significa:
+
+| Técnica | En foreground (app abierta) | En background (app cerrada/minimizada) |
+|---|---|---|
+| Polling normal | ✅ Funciona con `setInterval` | ❌ El JS se congela |
+| Long Polling | ✅ Funciona con fetch de larga duración | ❌ El fetch se interrumpe al ir a background |
+| expo-background-task | — | ✅ Ejecuta un fetch corto cada ~15 min |
+| FCM / APNs (push real) | ✅ | ✅ No requiere que la app esté abierta |
+
+**Conclusión práctica:** en este proyecto usamos `expo-background-task` que hace un fetch corto y puntual. No es long polling real, pero cumple el objetivo pedagógico: mostrar cómo una app puede recibir actualizaciones sin estar en primer plano.
+
+Si `expo-background-task` da problemas en Expo Go (las development builds tienen mejor soporte), la alternativa simple es usar `setInterval` en la pantalla Home para hacer polling mientras la app está abierta:
+
+```js
+// Alternativa: polling en foreground mientras la app está visible
+useEffect(() => {
+  const intervalo = setInterval(async () => {
+    const res = await fetch('http://localhost:3000/novedades');
+    const data = await res.json();
+    if (data.length > 0) {
+      Alert.alert('Novedad', data[0].mensaje);
+    }
+  }, 30000); // cada 30 segundos
+
+  return () => clearInterval(intervalo); // limpiar al desmontar
+}, []);
+```
+
+---
+
+### 05c — Cómo probar manualmente
+
+#### Probar el lector QR
+
+1. Correr la app con `pnpm start` y abrirla en Expo Go.
+2. Loguearse (cualquier usuario/contraseña).
+3. Tocar **Lector QR** en la pantalla de inicio.
+4. Otorgar permiso de cámara cuando el SO lo pida.
+5. Generar un QR en https://www.qr-code-generator.com con el texto:
+   ```json
+   {"evento":"check-in","alumno":"Test","legajo":"99999"}
+   ```
+6. Apuntar la cámara → aparece un Alert con el JSON parseado.
+7. Probar también con texto no-JSON (ej. "hola") → debe aparecer "QR inválido" sin crashear.
+
+#### Simular el backend de /novedades
+
+Opción A — servidor Node.js de una línea (responde siempre con novedades):
+
+```bash
+node -e "require('http').createServer((_,r)=>{r.setHeader('Content-Type','application/json');r.end('[{\"mensaje\":\"Novedad de prueba\"}]')}).listen(3000,()=>console.log('Backend en :3000'))"
+```
+
+Opción B — servidor Express mínimo:
+
+```js
+// backend-test.js
+const express = require('express');
+const app = express();
+app.get('/novedades', (req, res) => {
+  res.json([{ mensaje: 'Novedad de prueba desde el backend' }]);
+});
+app.listen(3000, () => console.log('Backend corriendo en http://localhost:3000'));
+```
+
+```bash
+node backend-test.js
+```
+
+Para probar desde un dispositivo físico, reemplazá `localhost` por la IP local de tu computadora (ej. `192.168.1.X`) en `tasks/backgroundNotificationsTask.js`.
+
+#### Probar las notificaciones
+
+Las background tasks no se disparan en intervalos cortos durante desarrollo. Para testear la notificación localmente podés llamar a `scheduleNotificationAsync` directamente desde una pantalla:
+
+```js
+import * as Notifications from 'expo-notifications';
+
+await Notifications.scheduleNotificationAsync({
+  content: { title: 'Test', body: 'Funciona!' },
+  trigger: null, // inmediata
+});
+```
+
+---
+
+### Dependencias agregadas
+
+| Paquete | Para qué |
+|---------|----------|
+| `expo-camera` | Acceso a la cámara y lectura de códigos QR / barcodes |
+| `expo-notifications` | Notificaciones locales y manejo del canal de notificaciones |
+| `expo-task-manager` | Motor de definición de tareas en background |
+| `expo-background-task` | API para registrar tareas que el SO ejecuta periódicamente |

@@ -9,6 +9,7 @@ import PokemonDetailScreen from '../screens/PokemonDetailScreen';
 import BiometricScreen from '../screens/BiometricScreen';
 import StorageDemoScreen from '../screens/StorageDemoScreen';
 import WatermelonScreen from '../screens/WatermelonScreen';
+import QRScannerScreen from '../screens/QRScannerScreen';
 import { colors } from '../config/theme';
 
 const Stack = createNativeStackNavigator();
@@ -69,6 +70,12 @@ export default function AppNavigator() {
             name="Watermelon"
             component={WatermelonScreen}
             options={{ title: 'WatermelonDB' }}
+          />
+          {/* Pantalla de lectura de códigos QR — feature nueva */}
+          <Stack.Screen
+            name="QRScanner"
+            component={QRScannerScreen}
+            options={{ title: 'Lector QR' }}
           />
         </>
       )}

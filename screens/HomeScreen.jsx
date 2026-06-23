@@ -42,6 +42,15 @@ export default function HomeScreen({ navigation }) {
         <Text style={styles.buttonText}>WatermelonDB Demo</Text>
       </TouchableOpacity>
 
+      {/* Botón para acceder al lector de QR — feature nueva */}
+      <TouchableOpacity
+        style={[styles.button, styles.buttonSecondary]}
+        onPress={() => navigation.navigate('QRScanner')}
+        activeOpacity={0.8}
+      >
+        <Text style={styles.buttonText}>Lector QR</Text>
+      </TouchableOpacity>
+
       <TouchableOpacity
         style={[styles.button, styles.buttonDanger]}
         onPress={logout}

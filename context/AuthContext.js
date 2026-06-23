@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
+import { desregistrarTareaBackground } from '../tasks/backgroundNotificationsTask';
 
 export const AuthContext = createContext(null);
 
@@ -28,6 +29,9 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
+    // Desregistramos la tarea background antes de limpiar la sesión,
+    // para que el SO no siga chequeando novedades sin usuario activo
+    await desregistrarTareaBackground();
     try {
       await SecureStore.deleteItemAsync('token');
     } catch {
