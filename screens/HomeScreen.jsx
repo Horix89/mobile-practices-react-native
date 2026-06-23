@@ -1,7 +1,20 @@
 import { useContext } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import * as Notifications from 'expo-notifications';
 import { AuthContext } from '../context/AuthContext';
 import { colors, fontSizes, spacing } from '../config/theme';
+
+// Dispara una notificación local de prueba de forma inmediata
+async function probarNotificacion() {
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: 'Notificación de prueba',
+      body: 'Si ves esto, expo-notifications está funcionando correctamente.',
+    },
+    // trigger: null significa "mostrar ahora", sin demora
+    trigger: null,
+  });
+}
 
 export default function HomeScreen({ navigation }) {
   const { user, logout } = useContext(AuthContext);
@@ -49,6 +62,15 @@ export default function HomeScreen({ navigation }) {
         activeOpacity={0.8}
       >
         <Text style={styles.buttonText}>Lector QR</Text>
+      </TouchableOpacity>
+
+      {/* Botón de prueba de notificación — útil para verificar que expo-notifications funciona */}
+      <TouchableOpacity
+        style={[styles.button, styles.buttonSecondary]}
+        onPress={probarNotificacion}
+        activeOpacity={0.8}
+      >
+        <Text style={styles.buttonText}>Probar Notificación</Text>
       </TouchableOpacity>
 
       <TouchableOpacity
