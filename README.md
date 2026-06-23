@@ -360,38 +360,6 @@ async function probarNotificacion() {
 </TouchableOpacity>
 ```
 
----
-
-## Cómo probar manualmente
-
-### Lector QR
-
-1. Correr la app: `pnpm start` → abrir en Expo Go.
-2. Login → tocar **Lector QR**.
-3. Otorgar permiso de cámara.
-4. Generar un QR en cualquier generador online con este contenido:
-   ```json
-   {"evento": "check-in", "alumno": "Juan Pérez", "legajo": "12345"}
-   ```
-5. Apuntar la cámara → Alert con el JSON parseado.
-6. Probar con texto no-JSON (ej. `hola`) → debe aparecer "QR inválido" sin crashear.
-
-### Notificación de prueba
-
-Desde la Home, presionar **Probar Notificación** — aparece la notificación de inmediato.
-
-### Simular el backend `/novedades`
-
-```bash
-# Servidor Node.js de una línea — responde siempre con una novedad
-node -e "require('http').createServer((_,r)=>{r.setHeader('Content-Type','application/json');r.end('[{\"mensaje\":\"Novedad de prueba\"}]')}).listen(3000,()=>console.log('Backend en :3000'))"
-```
-
-Desde un dispositivo físico, reemplazar `localhost` por la IP local de la computadora
-en `tasks/backgroundNotificationsTask.js` (`BASE_URL`).
-
-> **Nota:** Las background tasks no se disparan con intervalos cortos en desarrollo.
-> En Expo Go el soporte es limitado — funcionan mejor en un development build (`expo run:android`).
 
 ---
 
